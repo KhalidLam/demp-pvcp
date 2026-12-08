@@ -179,5 +179,6 @@ DATABASE_URL=postgres://app:app@localhost:5432/residences?sslmode=disable
 -> PORT=8080 DATABASE_URL=postgres://app:app@localhost:5432/residences?sslmode=disable go run ./cmd/api
 
 
-
-
+Running tests:
+-> go test ./internal/api/ -v
+-> go test ./internal/api/ -coverprofile=cover.out && go tool cover -func=cover.out

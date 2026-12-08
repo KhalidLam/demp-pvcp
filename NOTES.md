@@ -153,6 +153,7 @@ init and install dep:
 
 -> go mod init github.com/KhalidLam/demp-pvcp
 -> go get github.com/go-chi/chi/v5
+-> go get github.com/jackc/pgx/v5
 
 run it:
 
@@ -168,3 +169,15 @@ Docker cmd:
 -> docker compose down -v && docker compose up -d db && docker compose logs db
 -> docker compose exec db psql -U app -d residences -c "SELECT count(*) FROM
 accommodation_photos;"
+
+Connect Go to Postgres:
+
+DATABASE_URL=postgres://app:app@localhost:5432/residences?sslmode=disable
+
+-> go get github.com/jackc/pgx/v5
+
+-> PORT=8080 DATABASE_URL=postgres://app:app@localhost:5432/residences?sslmode=disable go run ./cmd/api
+
+
+
+

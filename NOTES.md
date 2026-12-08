@@ -109,8 +109,8 @@ Decisions:
 | GET | `/api/v1/residences/{id}` | done: product page |
 | POST | `/api/v1/residences` | bonus |
 | PATCH | `/api/v1/residences/{id}` | bonus |
-| POST | `/api/v1/accommodations` | bonus (`residence_id` and `photos` in the body) |
-| PATCH | `/api/v1/accommodations/{id}` | bonus |
+| POST | `/api/v1/residences` | done (bonus): residence + accommodations + photos in one body |
+| PATCH | `/api/v1/residences/{id}` | done (bonus): residence fields only |
 
 - **One endpoint for search and list**: search is filters, list is sort and
   pagination on the same results.
@@ -237,11 +237,14 @@ What is still slow, and the fix I would apply:
   pages that never overlap, card fields, unknown sort refused.
 - **HTTP tests** with `httptest` through the real router: status codes,
   content type, error body, `[]` instead of `null`, pagination numbers.
+  - **Write tests**: create and update through the router on a second
+  database, so writes never change what the read tests expect (photo order,
+  rollback on a bad accommodation, 404, 422 from a database constraint).
 - **Isolation**: each test package gets its own fresh database created from the
   real schema plus a test seed of 14 residences built around the edge cases,
   dropped at the end. Packages run in parallel without touching each other or
   the development data.
-- `make test` runs everything. Coverage: about 81% of statements.
+- `make test` runs everything. Coverage (`make cover`): about 82% of statements.
 - **Not covered**: the "database failed → 500" branches (would need a failing
   database), and `main.go`.
 
@@ -271,6 +274,9 @@ practice pass on this project, then did the timed implementation myself.
 ## 9. Known limits and possible improvements
 
 Security and operations:
+- No DELETE endpoints (not asked), no endpoint to update one accommodation.
+- Validation messages come from constraint names: clear for a developer, not
+  for an end user. A validation layer in Go would give friendlier messages.
 - No authentication on the write endpoints. In production: an API key for a
   back office, or JWT with an admin role. Search and product pages stay public.
 - No server timeouts or graceful shutdown (`http.ListenAndServe`). In

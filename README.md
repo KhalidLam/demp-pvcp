@@ -11,7 +11,7 @@ Go · PostgreSQL · Docker Compose. Design decisions and personal note are in
 
 | Start | End |
 |---|---|
-| _2026-12-08 10:00_ | _2026-12-08 11:30_ |
+| _2026-12-08 10:00_ | _2026-12-08 15:45_ |
 
 ## Run it
 
@@ -143,7 +143,34 @@ curl localhost:8080/api/v1/residences/1
 }
 ```
 
-(Shortened: the sample residence has a second accommodation.)
+(Shortened: residence 1 has two more accommodations.)
+
+### Create and update (bonus)
+
+| Method | Route | Success |
+|---|---|---|
+| POST | `/api/v1/residences` | 201, the product page, `Location` header |
+| PATCH | `/api/v1/residences/{id}` | 200, the product page |
+
+POST creates a residence with its accommodations and photos in one
+transaction. PATCH changes only the residence fields that are sent.
+
+```bash
+curl -i -X POST localhost:8080/api/v1/residences \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Les Pins","destination":"Biarritz","popularity_index":70,
+       "price":20000,"price_promo":18000,
+       "accommodations":[{"name":"Cottage Pins","type":"cottage","stock":4,"max_capacity":6,
+                          "photos":["https://picsum.photos/seed/pins-0/800/600"]}]}'
+
+curl -X PATCH localhost:8080/api/v1/residences/1 \
+  -H 'Content-Type: application/json' -d '{"popularity_index":90}'
+```
+
+The value rules are the database CHECK constraints (prices in cents above 0,
+`price_promo` lower than `price`, popularity 0 to 100, type `cottage` or
+`special`, stock 0 or more, capacity above 0). A broken rule returns 422 with
+its name, e.g. `invalid values: promo_lower_than_price`.
 
 ### Errors
 
@@ -155,8 +182,9 @@ Every error has the same shape:
 
 | Status | Code | When |
 |---|---|---|
-| 400 | `invalid_params` | invalid query parameter or id |
+| 400 | `invalid_body` | body is not valid JSON |
 | 404 | `not_found` | unknown residence id |
+| 422 | `validation_error` | missing name or destination, or a database rule is broken |
 | 500 | `internal_error` | unexpected error (details are logged, not returned) |
 | 503 | `database_unavailable` | `/health` when the database is down |
 
@@ -166,7 +194,7 @@ Every error has the same shape:
 cmd/api/             entry point: reads config, connects to Postgres, starts the server
 internal/api/        HTTP layer: routes, handlers, query parameter parsing, JSON responses
 internal/store/      data layer: SQL queries with pgx
-internal/model/      structs returned by the API
+internal/model/      structs returned by the API and request bodies
 internal/testdb/     test helper: a fresh seeded database per test package
 db/init/             schema and sample data, run by Postgres on first start
 ```

@@ -47,6 +47,10 @@ func parseListParams(q url.Values) (store.ListParams, error) {
 		p.Sort = sort
 	}
 
+	// Direction: start from the natural one for the chosen sort (most popular,
+	// cheapest, most stock first), then let ?order= override it.
+	//   ?sort=price              -> cheapest first (asc)
+	//   ?sort=price&order=desc   -> most expensive first
 	p.Desc = sortDefaultDesc[p.Sort]
 	switch strings.TrimSpace(q.Get("order")) {
 	case "":

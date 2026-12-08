@@ -14,22 +14,29 @@ import (
 	"github.com/KhalidLam/demp-pvcp/internal/testdb"
 )
 
-var testRouter http.Handler
+var testRouter, writeRouter http.Handler
 
 func TestMain(m *testing.M) {
-	pool, cleanup, err := testdb.Setup("api")
-	switch {
-	case errors.Is(err, testdb.ErrNoDatabase):
-		fmt.Println("api: skipping handler tests,", err)
-	case err != nil:
-		fmt.Println("api: test database setup failed:", err)
-		os.Exit(1)
-	default:
-		testRouter = NewRouter(store.New(pool))
+	var cleanups []func()
+	for _, db := range []struct {
+		name   string
+		router *http.Handler
+	}{{"api", &testRouter}, {"api_write", &writeRouter}} {
+		pool, cleanup, err := testdb.Setup(db.name)
+		switch {
+		case errors.Is(err, testdb.ErrNoDatabase):
+			fmt.Println("api: skipping handler tests,", err)
+		case err != nil:
+			fmt.Println("api: test database setup failed:", err)
+			os.Exit(1)
+		default:
+			*db.router = NewRouter(store.New(pool))
+			cleanups = append(cleanups, cleanup)
+		}
 	}
 
 	code := m.Run()
-	if cleanup != nil {
+	for _, cleanup := range cleanups {
 		cleanup()
 	}
 	os.Exit(code)

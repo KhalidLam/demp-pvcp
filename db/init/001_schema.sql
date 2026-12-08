@@ -37,7 +37,7 @@ CREATE TABLE accommodation_photos (
 );
 
 -- indexes:
-CREATE INDEX residences_popularity_idx ON residences (popularity_index DESC, id);
+CREATE INDEX residences_popularity_idx ON residences (popularity_index, id);
 CREATE INDEX residences_price_idx ON residences ((COALESCE(price_promo, price)), id);
 CREATE INDEX residences_name_trgm_idx ON residences USING GIN (name gin_trgm_ops);
 CREATE INDEX accommodations_residence_id_type_idx ON accommodations (residence_id, type);

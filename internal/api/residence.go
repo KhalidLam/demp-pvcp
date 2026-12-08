@@ -6,13 +6,46 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/KhalidLam/demp-pvcp/internal/model"
 	"github.com/KhalidLam/demp-pvcp/internal/store"
 	"github.com/go-chi/chi/v5"
 )
 
-func (h *Handler) getResidences(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"test": "ok",
+type pagination struct {
+	Page       int `json:"page"`
+	Size       int `json:"size"`
+	TotalItems int `json:"total_items"`
+	TotalPages int `json:"total_pages"`
+}
+
+type listResidencesResponse struct {
+	Data       []model.ResidenceCard `json:"data"`
+	Pagination pagination            `json:"pagination"`
+}
+
+// listResidences handles GET /api/v1/residences: search, filters, sort, pagination.
+func (h *Handler) listResidences(w http.ResponseWriter, r *http.Request) {
+	params, err := parseListParams(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_params", err.Error())
+		return
+	}
+
+	items, total, err := h.store.ListResidences(r.Context(), params)
+	if err != nil {
+		log.Printf("list residences %+v: %v", params, err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "something went wrong")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, listResidencesResponse{
+		Data: items,
+		Pagination: pagination{
+			Page:       params.Page,
+			Size:       params.Size,
+			TotalItems: total,
+			TotalPages: (total + params.Size - 1) / params.Size, // rounded up
+		},
 	})
 }
 

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -20,12 +19,5 @@ func NewRouter() http.Handler {
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-
-	json.NewEncoder(w).Encode(map[string]any{
-		"status": "OK",
-	})
-
+	writeJSON(w, http.StatusOK, map[string]any{"status": "OK"})
 }

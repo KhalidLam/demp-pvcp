@@ -156,5 +156,15 @@ init and install dep:
 
 run it:
 
--> go run ./cmd/api
+-> PORT=8080 go run ./cmd/api
 -> 
+
+Docker cmd:
+-> docker compose config -q         # check 
+-> docker compose up -d db          # start in the background
+-> docker compose logs db           # look for errors in your SQL files
+-> docker compose down -v           # -v remove volumes
+
+-> docker compose down -v && docker compose up -d db && docker compose logs db
+-> docker compose exec db psql -U app -d residences -c "SELECT count(*) FROM
+accommodation_photos;"

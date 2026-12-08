@@ -1,153 +1,270 @@
-This notes file will hold all of my thoughts about this project from start to finish 
+# NOTES
 
-## Understand the Problem
-clients wants to have a project that manage his "residences" and this is a backend project to serve frontend with needed APIs
-backend APIs should handle multiple areas:
-- Search of residence by name, destination or accommodation type 
-- List all residences with order of popularity, price or stock
-- Return detail of residence with details all accommodations with photos and other infos 
-- Create new residence/accommodations  (bonus)
-- Update/edit residence/accommodations (bonus)
-- Readme with start/end time 
-- One cmd to run the project and include how to use in Readme 
-- For order to test E2E we will need a seed of fake data that will run on migration or using 1 cmd line 
-- A way to test the performance sorting and pagination in case of major data 
+This notes file holds my thoughts about this project from start to finish:
+how I understood the brief, the decisions I took and why, and what I would
+improve with more time.
 
-## Assumptions
-- The promo price is not required, so it should only apply if its exists, its linked to residence so its apply on all its accommodation 
-- For sorting by price, we can sort by price range (min, max) but that will be consider as filter so i will simply sort by lower/higher price that user will pay (in case some promo price exists)
-- Stock belongs to accommodations, so the sort by stocks means that user will get the most accommodations available first (highest total stock) 
-- I will assume search should be case-insensitive and partial so we get the most results
-- To keep things simple i will add accommodation's type as fixed list of types (Cottage and Special)
-- The price represent the residence starting from price
-- Residence with no accommodation should be hidden on search result, but can be accesisable in Product page
-- Also residence with accommodation with no stock (stock=0) should be hiddong on search, a search for Cottage should only return residences with at least one cottage with stock above 0 
-- Default sort and pagination if are not send (Default: sort by popularity, page: 1, size: 50)
-- Price will be stored as integer cent EURO, fast to sort and need no extra hanlding 
+## 1. Understanding of the problem
 
-## Data model 
-- Residences table:
-    - id:                   BIGINT              primary key auto-generated          
-    - name:                 text                NOT NULL
-    - destination:          text                NOT NULL
-    - description:          text                            ## empty string allowed 
-    - popularity_index:     integer             NOT NULL    ## 0–100, higher = more popular
-    - price:                integer             NOT NULL    ## > 0 and starting from price
-    - price_promo:          integer             nullable    ## > 0 and < price and null = no promo
-    - created_at:           timestampz          NOT NULL    default now()
-    - updated_at:           timestampz          NOT NULL    default now()
+A client owns several holiday residences in Europe and is rebuilding their
+website. This project is the backend: an API that serves the future frontend.
 
-- accommodations table: 
-    - id:               BIGINT           primary key               
-    - residence_id:     BIGINT           NOT NULL   fk -> residences.id, ON DELETE CASCADE
-    - name:             text             NOT NULL
-    - type:             text             NOT NULL    enum (Cottage, Special)
-    - stock:            integer          NOT NULL    >= 0
-    - max_capacity:     integer          NOT NULL    > 0
-    - created_at:       timestampz       NOT NULL    default now()
-    - updated_at:       timestampz       NOT NULL    default now()
+Features:
+- Search residences by name, destination or accommodation type
+- List the results sorted by popularity, price or stock, with pagination
+- Product page: one residence with all its accommodations and their photos
+- (Bonus) Create and update residences and accommodations
 
+Non-functional requirements from the brief:
+- Starts with one command (Docker Compose)
+- Tests (coverage is graded)
+- Performance of queries, sorting and pagination
+- README with start/end time; this NOTES.md
 
-- accommodation_photos table:
-    - id    BIGINT              primary key
-    - accommodation_id:         BIGINT      NOT NULL    fk -> accommodations.id, ON DELETE CASCADE
-    - url:       text           NOT NULL    ## validat format in the API    
-    - position:     integer     NOT NULL    ## >= 0, 0 = main photo
-    -                   UNIQUE (accommodation_id + position) ## cant have two main photos
+## 2. Assumptions
 
-## API design 
-Endpoints: 
-- GET    /api/v1/residences                                  ->  list or search  (example ?q=&destination=casablanca&sort=price&order=asc&page=2&size=20 )
-- GET    /api/v1/residences/{id}                             ->  get one residence       
-- POST   /api/v1/residences                                  ->  create                  
-- POST   /api/v1/accommodations                              ->  create     (residence_id is sent in body and photos also as array of urls)       
-- PATCH  /api/v1/residences/{id}                             ->  update                  
-- PATCH  /api/v1/accommodations/{id}                         ->  update                  
+The brief leaves these open; here is what I decided.
 
-Search & Params: 
-since we will only include search by name, destinamtion or type, so user can use one or combined search with all three params
-so its better to separate the two params q and destination and we can combine them if needed in sql query 
-if one of params has invalid value we return error (400) and if its absent we use default values 
+- **Promo price** is optional (`NULL` = no promo). It belongs to the residence.
+- **Sorting by price** uses the price the customer pays: the promo price when
+  there is one, otherwise the normal price (`COALESCE(price_promo, price)`).
+  A price range would be a filter, not a sort, so it is not part of the sort.
+- **Price** is the residence's "starting from" price (the brief puts the price
+  on the residence, not on each accommodation).
+- **Prices** are stored as integer cents in EUR (no float rounding errors).
+- **Stock** belongs to accommodations, so "sort by stock" sorts residences by
+  their **total** stock (sum over all accommodations).
+- **Search** on the name is partial and case-insensitive ("mont" finds
+  "Montmartre").
+- **Destination** is an exact, case-insensitive filter ("biarritz" = "Biarritz").
+- **Accommodation type** is a fixed list: `cottage`, `special` (from the brief).
+- **Hidden from search**: residences without any accommodation, and residences
+  without any accommodation in stock. When filtering by type, at least one
+  accommodation *of that type* must be in stock. The product page still works
+  for every residence.
+- **Defaults**: sort by popularity, page 1, 50 results per page (max 100).
+- **Parameters**: an absent parameter gets its default; a parameter that is
+  present but invalid returns 400 with a clear message.
 
+## 3. Data model
 
-- q: for search that match name case-insensitive
-- destination: an exact filter case-insensitive cities names like Paris
-- type: an exact filter for cottage and special 
-- sort: sort result by price (default asc) OR popularity (default desc) OR stock (default desc) and sort by id as second sort 
-- page: number of the page (min:1 - max:100)  
-- size: number of total residence returned
-- order: asc, desc 
+```
+residences 1 ── * accommodations 1 ── * accommodation_photos
+```
 
-Responses: 
-search and list of residence return id, main photo (photo at position 0 of the first residence's accommodation), name, destination, price, promo price + metadata (current_page, total_pages, size or returned results)
-fetch one residence return all residence fields + all accommodation with photos 
-returned JSON is on snack_case
+**residences**
 
-Errors:
-one generic error response for now, something went wrong with 500 http code and for others smt like
-{
-    "errors": {
-        "code": "invalid_param", "message": "sort must be on of: popularity, price, stock"
-    } 
-}
+| Column | Type | Rules |
+|---|---|---|
+| id | BIGINT identity | primary key |
+| name | TEXT | NOT NULL |
+| destination | TEXT | NOT NULL |
+| description | TEXT | nullable |
+| popularity_index | INTEGER | NOT NULL, 0–100, higher = more popular |
+| price | INTEGER | NOT NULL, > 0, cents |
+| price_promo | INTEGER | nullable, > 0 and < price, cents |
+| created_at, updated_at | TIMESTAMPTZ | NOT NULL, default now() |
 
+**accommodations**
 
-## Tech choices 
-Language: Go v1.22
-Http router: chi just preferable, but we can work with standard library
-Database: PostgreSQL
-Database access: pgx + writting SQL 
-Migration and Seed: sql file that will run with docker start OR golang-migrate as alternative
-Tests: Unit tests & integration tests (Go testing and httptest)
-Running: Docker compose and one cmd to start all, check healthcheck and database is ready
-Config: env variables only
-Logging: log from standard library
+| Column | Type | Rules |
+|---|---|---|
+| id | BIGINT identity | primary key |
+| residence_id | BIGINT | NOT NULL, FK → residences, ON DELETE CASCADE |
+| name | TEXT | NOT NULL ("Studio 2 personnes"…) |
+| type | TEXT | NOT NULL, CHECK IN ('cottage', 'special') |
+| stock | INTEGER | NOT NULL, >= 0 |
+| max_capacity | INTEGER | NOT NULL, > 0 |
+| created_at, updated_at | TIMESTAMPTZ | NOT NULL, default now() |
 
-## Performance
-Sort & index:
-- sort by popularity    -> index on (popularity_index, id)
-- sort by price         -> exp index on COALESCE(price_promo, price), id
-- sort by stock         -> SUM(stock) per residence then sort
-- filter by type        -> index on accommodations (residences_id, type)
-- filter by destination -> index on lower(destination)
-- search by name        -> useing pg_trgm + GIN index (WHERE name ILIKE '%pari%')
+**accommodation_photos**
+
+| Column | Type | Rules |
+|---|---|---|
+| id | BIGINT identity | primary key |
+| accommodation_id | BIGINT | NOT NULL, FK → accommodations, ON DELETE CASCADE |
+| url | TEXT | NOT NULL (format to be validated in the API) |
+| position | INTEGER | NOT NULL, >= 0, 0 = main photo |
+| | | UNIQUE (accommodation_id, position) |
+
+Decisions:
+- **The database enforces the rules** with CHECK, NOT NULL, FK and UNIQUE
+  constraints, so bad data cannot get in even if the API has a bug.
+- **Type as TEXT + CHECK** instead of a Postgres ENUM: adding a type later is a
+  simple migration.
+- **ON DELETE CASCADE**: accommodations and photos mean nothing without their parent.
+- **Integer ids** rather than UUIDs: simpler and smaller to index.
+- **No users/permissions tables**: out of scope (see known limits).
+- **No stored total stock column**: computed with SUM() when needed, so it can
+  never be out of sync.
+- `updated_at` is not updated automatically: an UPDATE must set it (or a
+  trigger could do it).
+
+## 4. API design
+
+| Method | Route | Status |
+|---|---|---|
+| GET | `/health` | done (pings the database, 503 when it is down) |
+| GET | `/api/v1/residences` | done: search + list |
+| GET | `/api/v1/residences/{id}` | done: product page |
+| POST | `/api/v1/residences` | bonus |
+| PATCH | `/api/v1/residences/{id}` | bonus |
+| POST | `/api/v1/accommodations` | bonus (`residence_id` and `photos` in the body) |
+| PATCH | `/api/v1/accommodations/{id}` | bonus |
+
+- **One endpoint for search and list**: search is filters, list is sort and
+  pagination on the same results.
+- **`/api/v1` prefix**: lets a v2 change the contract without breaking the frontend.
+- **Separate `q` and `destination`**: one parameter per criterion of the brief,
+  predictable results (`q=par` would otherwise match "Paris" and "Domaine du
+  Parc"). A single search box over name and destination is a possible improvement.
+- **Flat routes for accommodations** (`POST /accommodations` with `residence_id`
+  in the body): create and update share the same base URL. The nested route
+  `POST /residences/{id}/accommodations` was considered.
+- **PATCH** rather than PUT: only the sent fields change.
+- **List response**: light cards (id, name, destination, popularity, price,
+  promo price, effective price, total stock, main photo) plus pagination info
+  (page, size, total_items, total_pages). The product page returns everything.
+- **Main photo** of a card: the first photo (by position) of the first
+  accommodation (by id) that has one; `null` when there is no photo.
+- **Empty lists** are `[]`, never `null` (data, accommodations, photos).
+- **Errors** always have the same shape:
+  `{"error": {"code": "invalid_params", "message": "..."}}`. 500 errors return a
+  generic message; the real error is only logged.
+
+Full parameter list and examples: see the README.
+
+## 5. Tech choices
+
+| Choice | Why | Alternatives considered |
+|---|---|---|
+| Go 1.27 | The team's preferred language; the standard library covers HTTP, JSON and tests | PHP (accepted by the brief) |
+| chi router | Small, compatible with `net/http`, adds route groups and middleware (logger, panic recovery) | Standard library router (handles `{id}` since Go 1.22) |
+| PostgreSQL 17 | Relational data, CHECK constraints, expression and trigram indexes | MySQL (nothing extra here), SQLite (less realistic), MongoDB (awkward for sorting by total stock and updating one accommodation) |
+| pgx + hand-written SQL | Full control over the queries, which are graded | An ORM (GORM) hides the queries and makes N+1 easy |
+| SQL files run by Postgres on first start | Simplest, no extra tool | golang-migrate for versioned migrations in production |
+| Docker Compose | One command; the API waits for the database healthcheck | — |
+| Environment variables only | Same code locally and in Docker; Compose sets them | Config files, .env libraries |
+| `log` from the standard library | Enough for this size | `log/slog` for structured logs |
+
+Code structure: `cmd/api` (wiring) → `internal/api` (HTTP) → `internal/store`
+(SQL) → PostgreSQL. Each layer only knows the one below it: handlers never see
+SQL, the store never sees HTTP. `main` builds the dependencies (pool → store →
+router) and passes them in.
+
+## 6. Performance
+
+Indexes:
+
+| Index | Serves |
+|---|---|
+| `residences (popularity_index, id)` | sort by popularity, both directions |
+| `residences ((COALESCE(price_promo, price)), id)` | sort by effective price (expression index: the query must use the exact same expression) |
+| `residences USING GIN (name gin_trgm_ops)` | partial name search `ILIKE '%q%'` (a B-tree cannot serve a leading `%`) |
+| `residences (lower(destination))` | destination filter |
+| `accommodations (residence_id, type)` | foreign key index (Postgres does not create one), product page, type filter inside `EXISTS` |
+| `accommodation_photos UNIQUE (accommodation_id, position)` | foreign key index, photos ordered by position |
+
+- Sort indexes are `(value, id)` in ascending order: Postgres reads a B-tree in
+  both directions, so one index serves ASC and DESC (the id tie-breaker always
+  goes in the same direction as the sort).
+- GIN rather than GiST for trigrams: faster reads, slower writes; this API is
+  read far more than it is written. Trigrams need at least 3 characters to use
+  the index.
+- No index on `type` alone: only 2 values (low cardinality), Postgres would
+  read the table anyway.
 
 Queries:
-- to fetch one product page we will use one query that builds the JSON in SQL to get the residence details + all accommodations with there photos 
-- pagination using limit and offset 
-- Count(*) for total_items 
-- to get images on listing page, we will use LATERAL join to the main query 
-- will use EXPLAIN ANALYSES if need to check query performance 
+- **Product page: 3 simple queries** (residence, its accommodations, all their
+  photos with `accommodation_id = ANY($1)`), then photos are attached in Go.
+  Always 3 queries whatever the number of accommodations, so no N+1. I first
+  planned one query building the JSON in SQL; 3 queries are easier to read,
+  test and map to Go structs, for one extra round trip.
+- **List: 2 queries.** A `COUNT(*)` with the same filters, then the page.
+  Total stock and main photo come from `LATERAL` subqueries.
+- **Stable pagination**: every sort ends with `id`, so rows with the same value
+  never appear on two pages.
+- **Offset pagination** (`LIMIT/OFFSET`): simple and allows jumping to a page.
+  Limit: Postgres reads and discards all skipped rows, so deep pages get slower.
+- **Safe SQL**: every user value is a `$n` placeholder. `ORDER BY` cannot use
+  placeholders, so it is built from a whitelist map of sort expressions. `%`
+  and `_` are escaped in the name search.
 
-## Testing strategy
-Unit tests:
-- test params parsing and validation: use cases when we return default values and others when param i invalid 
-- body validation for create/update (promo < price OR valid type OR urls)
+To verify: large seed + `EXPLAIN ANALYZE` (step 8, results to add here).
 
-Integration tests:
-- Fetch of data with change of pagination 
+## 7. Testing strategy
 
-Notes:
-- each test should be independent and create new fresh tables and running with transaction
+- **Unit tests** (no database): query parameter parsing and validation, 24
+  table-driven cases (defaults, each invalid value, combinations).
+- **Store integration tests** against a real PostgreSQL: product page (fields,
+  order of accommodations and photos, `[]` for empty lists, not found), every
+  sort in both directions, ties, each filter, filters combined, LIKE escaping,
+  pages that never overlap, card fields, unknown sort refused.
+- **HTTP tests** with `httptest` through the real router: status codes,
+  content type, error body, `[]` instead of `null`, pagination numbers.
+- **Isolation**: each test package gets its own fresh database created from the
+  real schema plus a test seed of 14 residences built around the edge cases,
+  dropped at the end. Packages run in parallel without touching each other or
+  the development data.
+- `make test` runs everything. Coverage: about 81% of statements.
+- **Not covered**: the "database failed → 500" branches (would need a failing
+  database), and `main.go`.
 
+## 8. Use of AI
 
-## Use of AI 
-some decision i toke after checking with AI
-- use of "pg_trgm + GIN for partial search"
-- using of cents for price instead of float
-- for naming the routes and decide if i should use flat or nested routes
+I used Claude (Anthropic) as a mentor and pair programmer during a first
+practice pass on this project, then did the timed implementation myself.
 
+- **How**: I wrote these notes and the design myself, and asked the AI to
+  review each section. For the code, I wrote the first steps (skeleton, Docker,
+  schema, product page) with its reviews, then, to save time, it wrote parts
+  (parameter parsing, the list query, the tests) that I reviewed and asked it
+  to explain until I could explain them myself.
+- **Decisions the AI influenced**:
+  - pg_trgm + GIN index for the partial name search
+  - prices as integer cents instead of floats
+  - 3 queries for the product page instead of one JSON query
+  - a whitelist for `ORDER BY`, and escaping `%`/`_` in the search
+  - one test database per package so tests can run in parallel
+- **Where I decided differently**: flat routes for accommodations (the AI
+  suggested nested routes); keeping `ListenAndServe` without timeouts and
+  without a transaction around the product page queries, to keep the scope
+  small (both noted below).
+- **How I checked**: running the code against a seeded database, tests for
+  each rule, reading the PostgreSQL documentation for indexes.
 
-## Known limit & possible improvments
+## 9. Known limits and possible improvements
 
-- not auth or permissions for write endpoints 
-- count(*) at scale 
-- use search engine like ES 
-- caching for popular search 
-- rate limiting
+Security and operations:
+- No authentication on the write endpoints. In production: an API key for a
+  back office, or JWT with an admin role. Search and product pages stay public.
+- No server timeouts or graceful shutdown (`http.ListenAndServe`). In
+  production: `http.Server` with timeouts (slow-client protection) and
+  shutdown on SIGTERM.
+- Database password in `docker-compose.yml`: fine locally, a secret manager in
+  production.
+- No rate limiting.
 
+Data and queries:
+- The product page runs 3 queries without a transaction: a concurrent edit
+  could mix two moments. Fix: one `REPEATABLE READ` read-only transaction.
+- Offset pagination gets slower on deep pages → keyset (cursor) pagination
+  with `WHERE (value, id) > (last_value, last_id)`.
+- `COUNT(*)` costs about a second search per request → estimate or cache it at scale.
+- Sorting by stock computes SUM for every matching residence → a stored
+  `total_stock` column kept up to date by a trigger, if it becomes slow.
+- Migrations are init scripts that only run on an empty database →
+  golang-migrate.
+
+Features:
+- Typo-tolerant search (`pg_trgm` similarity) or a search engine
+  (Meilisearch, Elasticsearch).
+- One search box over name and destination; a `GET /destinations` endpoint
+  for a dropdown.
+- Caching of popular searches.
 
 ---------------------------------------------
+##Commands and things i noted during implementation
 
 init and install dep: 
 

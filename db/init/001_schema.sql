@@ -41,3 +41,4 @@ CREATE INDEX residences_popularity_idx ON residences (popularity_index, id);
 CREATE INDEX residences_price_idx ON residences ((COALESCE(price_promo, price)), id);
 CREATE INDEX residences_name_trgm_idx ON residences USING GIN (name gin_trgm_ops);
 CREATE INDEX accommodations_residence_id_type_idx ON accommodations (residence_id, type);
+CREATE INDEX residences_destination_idx ON residences (lower(destination));

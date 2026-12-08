@@ -21,6 +21,8 @@ Requirements: Docker (with Docker Compose).
 docker compose up --build
 ```
 
+Or, with make: `make up` (`make down` stops everything and deletes the database).
+
 This starts PostgreSQL, creates the schema and sample data on the first run,
 waits until the database is healthy, then starts the API on
 **http://localhost:8080**.

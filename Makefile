@@ -24,3 +24,8 @@ cover:
 	docker compose up -d --wait db
 	TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test ./... -coverpkg=./internal/... -coverprofile=cover.out
 	go tool cover -func=cover.out | tail -1
+
+## seed-large: add ~100k generated residences to the dev database (re-runnable)
+seed-large:
+	docker compose up -d --wait db
+	docker compose exec -T db psql -U app -d residences -v ON_ERROR_STOP=1 < db/perf/large_seed.sql

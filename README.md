@@ -1,21 +1,17 @@
 # demp-pvcp
 
-Start time: 10:00 08/12/2026
-Finish time: 15:00 08/12/2026
-
-
 Backend API for searching holiday residences and showing their product page:
 residences in Europe, each with several accommodations (cottage or special)
 that have photos.
 
-Go · PostgreSQL · Docker Compose. Design decisions and trade-offs are in
+Go · PostgreSQL · Docker Compose. Design decisions and personal note are in
 [NOTES.md](NOTES.md).
 
 ## Time spent
 
 | Start | End |
 |---|---|
-| _YYYY-MM-DD HH:MM_ | _YYYY-MM-DD HH:MM_ |
+| _2026-12-08 10:00_ | _2026-12-08 11:30_ |
 
 ## Run it
 
@@ -56,6 +52,16 @@ skips the integration tests.
 
 Other commands: `make test-unit` (no database), `make cover` (total coverage),
 `make up`, `make down`.
+
+## Measure performance
+
+```bash
+make seed-large   # adds ~100k generated residences to the dev database (re-runnable)
+```
+
+Results and analysis: [NOTES.md, section 6](NOTES.md#6-performance).
+`make down` removes the generated data with the rest of the database.
+
 
 ## API
 

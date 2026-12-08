@@ -20,9 +20,9 @@ type ListParams struct {
 }
 
 var sortColumns = map[string]string{
-	"popularity": "r.popularity_index",
-	"price":      "COALESCE(r.price_promo, r.price)",
-	"stock":      "st.total_stock",
+	"popularity": "popularity_index",
+	"price":      "effective_price",
+	"stock":      "total_stock",
 }
 
 func (s *Store) ListResidences(ctx context.Context, p ListParams) ([]model.ResidenceCard, int, error) {
@@ -45,31 +45,40 @@ func (s *Store) ListResidences(ctx context.Context, p ListParams) ([]model.Resid
 		return []model.ResidenceCard{}, 0, nil
 	}
 
-	// Requested page
+	// 2. The requested page.
+	//    - page: filter, sort and cut the page first. st is the total stock of the residence (needed to sort by stock).
+	//    - mp: then look up the main photo for the page's rows only (first
+	//      photo of the first accommodation that has one).
+	//    - id as a second sort key makes the order stable
+	//      The outer ORDER BY repeats it: a join does not guarantee order.
+	orderBy := fmt.Sprintf("ORDER BY %s %s, id %s", sortExpr, dir, dir)
 	limitArg := len(args) + 1
 	offsetArg := len(args) + 2
 	query := `
-		SELECT r.id, r.name, r.destination, r.popularity_index, r.price, r.price_promo,
-		       COALESCE(r.price_promo, r.price) AS effective_price,
-		       st.total_stock,
-		       mp.url AS main_photo
-		FROM residences r
-		CROSS JOIN LATERAL (
-		    SELECT COALESCE(SUM(a.stock), 0)::int AS total_stock
-		    FROM accommodations a
-		    WHERE a.residence_id = r.id
-		) st
+		SELECT page.*, mp.url AS main_photo
+		FROM (
+		    SELECT r.id, r.name, r.destination, r.popularity_index, r.price, r.price_promo,
+		           COALESCE(r.price_promo, r.price) AS effective_price,
+		           st.total_stock
+		    FROM residences r
+		    CROSS JOIN LATERAL (
+		        SELECT COALESCE(SUM(a.stock), 0)::int AS total_stock
+		        FROM accommodations a
+		        WHERE a.residence_id = r.id
+		    ) st
+		    ` + where + `
+		    ` + orderBy + fmt.Sprintf(`
+		    LIMIT $%d OFFSET $%d
+		) page
 		LEFT JOIN LATERAL (
 		    SELECT p.url
 		    FROM accommodations a
 		    JOIN accommodation_photos p ON p.accommodation_id = a.id
-		    WHERE a.residence_id = r.id
+		    WHERE a.residence_id = page.id
 		    ORDER BY a.id, p.position
 		    LIMIT 1
 		) mp ON true
-		` + where + fmt.Sprintf(`
-		ORDER BY %s %s, r.id %s
-		LIMIT $%d OFFSET $%d`, sortExpr, dir, dir, limitArg, offsetArg)
+		`, limitArg, offsetArg) + orderBy
 
 	args = append(args, p.Size, (p.Page-1)*p.Size)
 

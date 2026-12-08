@@ -173,7 +173,6 @@ Indexes:
   the index.
 - No index on `type` alone: only 2 values (low cardinality), Postgres would
   read the table anyway.
-
 Queries:
 - **Product page: 3 simple queries** (residence, its accommodations, all their
   photos with `accommodation_id = ANY($1)`), then photos are attached in Go.
@@ -181,7 +180,9 @@ Queries:
   planned one query building the JSON in SQL; 3 queries are easier to read,
   test and map to Go structs, for one extra round trip.
 - **List: 2 queries.** A `COUNT(*)` with the same filters, then the page.
-  Total stock and main photo come from `LATERAL` subqueries.
+  Total stock comes from a `LATERAL` subquery. The main photo is looked up
+  **after** the page is cut (outer query), so only for the 50 rows returned,
+  not for every matching residence.
 - **Stable pagination**: every sort ends with `id`, so rows with the same value
   never appear on two pages.
 - **Offset pagination** (`LIMIT/OFFSET`): simple and allows jumping to a page.
@@ -190,7 +191,41 @@ Queries:
   placeholders, so it is built from a whitelist map of sort expressions. `%`
   and `_` are escaped in the name search.
 
-To verify: large seed + `EXPLAIN ANALYZE` (step 8, results to add here).
+### Measurements
+
+Data: `make seed-large` (100 000 residences, ~245 000 accommodations,
+~465 000 photos, 30 destinations). Plans: `EXPLAIN ANALYZE`. API times: `curl`
+on a laptop, median of 3, including JSON encoding and the `COUNT`.
+
+| Request | Plan | SQL (page query) | API total |
+|---|---|---|---|
+| List, popularity (default) | Index Scan Backward on `residences_popularity_idx`, stops after 50 rows | 1.9 ms | 30 ms |
+| List, price | Index Scan on `residences_price_idx` (expression index) | 1.8 ms | 24 ms |
+| List, name search, rare value (`q=12345`) | Bitmap Index Scan on `residences_name_trgm_idx` | 0.2 ms | 2 ms |
+| List, name search, common word (`q=moulin`) | Popularity index: 1 name in 12 matches, so reading in popularity order finds 50 quickly (the planner's choice) | 1.7 ms | 37 ms |
+| List, destination + type + price | Price index + `EXISTS` on `(residence_id, type)` | 2.5 ms | 32 ms |
+| List, stock | Sums the stock of every matching residence, then sorts | 406 ms | 310 ms |
+| List, page 1000 (offset 49 950) | Reads and discards 49 950 rows | 404 ms | 358 ms |
+| `COUNT` (no filter / destination + type) | Parallel scan + hash semi-join | 46 ms / 33 ms | (included above) |
+| Product page (3 queries) | Primary key + `(residence_id, type)` + `(accommodation_id, position)` | < 0.1 ms each | 2 ms |
+
+What I changed after measuring: the main photo `LATERAL` was first computed
+for every matching residence before `LIMIT`. Moving it after the page is cut
+took the stock sort from **1.5 s to 0.4 s**, the deep page from **750 ms to
+400 ms**, and page 1 from 1.9 ms to 1.1 ms in isolation.
+
+What is still slow, and the fix I would apply:
+- **Sort by stock (~0.3–0.4 s)**: total stock is computed for every matching
+  residence, so no index can serve it. Fix: a stored `total_stock` column on
+  residences, kept up to date by a trigger on accommodations, with an index
+  `(total_stock, id)`; it would then be as fast as the popularity sort.
+  (A `GROUP BY` aggregation measured 128 ms but would slow the other sorts if
+  used for all of them.)
+- **Deep pages (~0.4 s at page 1000)**: inherent to `OFFSET`. Fix: keyset
+  pagination. Real users rarely go past a few pages.
+- **`COUNT` (~30–45 ms per request)**: scans the matching rows. Fix: cache it
+  per filter set for a short time, or return an estimate / a "has next page"
+  flag instead of an exact total.
 
 ## 7. Testing strategy
 

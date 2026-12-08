@@ -3,18 +3,17 @@ package api
 import (
 	"net/http"
 
+	"github.com/KhalidLam/demp-pvcp/internal/store"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Handler struct {
-	db *pgxpool.Pool
+	store *store.Store
 }
 
-func NewRouter(db *pgxpool.Pool) http.Handler {
-
-	h := &Handler{db: db}
+func NewRouter(st *store.Store) http.Handler {
+	h := &Handler{store: st}
 
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
@@ -22,17 +21,9 @@ func NewRouter(db *pgxpool.Pool) http.Handler {
 
 	r.Get("/health", h.healthHandler)
 
-	return r
-}
-
-func (h *Handler) healthHandler(w http.ResponseWriter, r *http.Request) {
-	if err := h.db.Ping(r.Context()); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "database_unavailable", "database is not available")
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":  "OK",
-		"message": "Server is working",
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Get("/residences/{id}", h.getResidence)
 	})
+
+	return r
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/KhalidLam/demp-pvcp/internal/api"
+	"github.com/KhalidLam/demp-pvcp/internal/store"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -33,7 +34,8 @@ func main() {
 		log.Fatalf("cannot reach database: %v", err)
 	}
 
-	log.Printf("Server starting on http://localhost:%s", port)
-	log.Fatal(http.ListenAndServe(":"+port, api.NewRouter(pool)))
+	st := store.New(pool)
 
+	log.Printf("Server starting on http://localhost:%s", port)
+	log.Fatal(http.ListenAndServe(":"+port, api.NewRouter(st)))
 }

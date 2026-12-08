@@ -182,3 +182,7 @@ DATABASE_URL=postgres://app:app@localhost:5432/residences?sslmode=disable
 Running tests:
 -> go test ./internal/api/ -v
 -> go test ./internal/api/ -coverprofile=cover.out && go tool cover -func=cover.out
+
+-> make test
+
+## NOTE: run claude to add integration tests for store and HTTP handlers

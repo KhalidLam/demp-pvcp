@@ -1,0 +1,26 @@
+TEST_DATABASE_URL ?= postgres://app:app@localhost:5432/residences?sslmode=disable
+
+.PHONY: up down test test-unit cover
+
+## up: start the database and the API (the one command)
+up:
+	docker compose up --build
+
+## down: stop everything and delete the database volume
+down:
+	docker compose down -v
+
+## test: run all tests (unit + integration) against the docker compose Postgres
+test:
+	docker compose up -d --wait db
+	TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test ./... -cover
+
+## test-unit: run only the tests that need no database
+test-unit:
+	go test ./... -cover
+
+## cover: coverage report per function
+cover:
+	docker compose up -d --wait db
+	TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test ./... -coverpkg=./internal/... -coverprofile=cover.out
+	go tool cover -func=cover.out | tail -1
